@@ -858,7 +858,7 @@ function startPolling(){
     if(window._syncPausedUntil&&Date.now()<window._syncPausedUntil)return;
     if(window._syncing)return;
     syncBG();
-  },6000);
+  },30000);
   if(!window._visHook){window._visHook=true;document.addEventListener('visibilitychange',function(){if(!document.hidden){localHeal();pingApi();if(apiOn){flushOb();syncBG()}}})}
 }
 function manualSync(){window._syncPausedUntil=0;window._syncing=false;_pingFail=0;tt('Menyinkronkan...');localHeal();pingApi();if(apiOn){flushOb();syncBG()}}
