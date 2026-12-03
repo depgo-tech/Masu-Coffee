@@ -962,11 +962,11 @@ function lastCloseTs(){
   lCl.forEach(function(c){if((c.created_at||'')>t)t=c.created_at||''});
   return t;
 }
-function lastCloseTsFor(src){var t='';lCl.forEach(function(c){if(c.src===src&&(c.created_at||'')>t)t=c.created_at||''});return t}
+function lastCloseTsFor(src){var t='';lCl.forEach(function(c){if(c.src===src&&(c.created_at||'')>t)t=c.created_at||''});return t}function saldoLaciKasir(){var latest=null;lCl.forEach(function(c){if(c.src==='cash_kasir'&&(!latest||(c.created_at||'')>(latest.created_at||'')))latest=c});var cut=latest?(latest.created_at||''):'';var saldo=0;if(latest){var counted=parseFloat(latest.counted||0);var moved=latest.moved_amount!=null?parseFloat(latest.moved_amount||0):(latest.moved_to?counted:0);saldo=counted-moved}lST.forEach(function(t){if(t.src!=='cash_kasir')return;if(cut&&(t.ts||t.date)<=cut)return;if(!cut&&latest&&latest.date&&(t.date||'')<=latest.date)return;saldo+=(t.type==='in'?1:-1)*parseFloat(t.amount||0)});return saldo}
 function ksSum(){
   var lc=lastCloseTs();
   var td=dLocal(new Date().toISOString());
-  var s={cash:0,qris:0,card:0,exp:0,bk:0,laci:saldoSrc('cash_kasir')};
+  var s={cash:0,qris:0,card:0,exp:0,bk:0,laci:saldoLaciKasir()};
   lO.forEach(function(o){
     if(!o.order||!o.order.created_at)return;
     if(lc&&o.order.created_at<=lc)return;
@@ -1261,13 +1261,13 @@ function sKasTransfer(){
   cm('opModal');tt('Transfer berhasil');rKas();
 }
 function oKasHitung(src){
-  var exp=saldoSrc(src);
+  var exp=src==='cash_kasir'?saldoLaciKasir():saldoSrc(src);
   var h='<div class="ml" style="max-width:380px"><h2>Hitung Fisik — '+srcName(src)+'</h2><div class="pr-sr t" style="margin-bottom:12px"><span>Saldo Sistem</span><span>'+rp(exp)+'</span></div><div class="fg"><label>Uang Fisik Dihitung</label><input type="text" inputmode="numeric" id="khAmt" placeholder="0" oninput="fRp(this);uKasHitVar('+exp+')" style="font-weight:700"></div><div class="pr-sr t" id="khVar" style="margin-bottom:12px"><span>Selisih</span><span>Rp 0</span></div><p style="font-size:11px;color:var(--dim);margin-bottom:8px">Jika ada selisih, sistem otomatis membuat penyesuaian agar saldo sesuai hitungan fisik.</p><div class="ma"><button class="bs" onclick="cm(\'opModal\')">Batal</button><button class="bp" onclick="sKasHitung(\''+src+'\')">Sesuaikan</button></div></div>';
   document.getElementById('opC').innerHTML=h;document.getElementById('opModal').classList.add('show');
 }
 function uKasHitVar(exp){var c=pRp(document.getElementById('khAmt'));var v=c-exp;var el=document.getElementById('khVar');el.innerHTML='<span>Selisih</span><span style="color:'+(v===0?'var(--suc)':v>0?'var(--suc)':'var(--dng)')+'">'+(v>=0?'+':'')+rp(v)+'</span>'}
 function sKasHitung(src){
-  var counted=pRp(document.getElementById('khAmt'));var exp=saldoSrc(src);var vari=counted-exp;
+  var counted=pRp(document.getElementById('khAmt'));var exp=src==='cash_kasir'?saldoLaciKasir():saldoSrc(src);var vari=counted-exp;
   if(vari===0){cm('opModal');tt('Sudah pas, tidak ada penyesuaian');return}
   var nowIso=new Date().toISOString();var txId=Date.now();
   lST.push({id:txId,date:dLocal(nowIso),ts:nowIso,src:src,type:vari>0?'in':'out',cat:'adjust',desc:'Penyesuaian hitung fisik',amount:Math.abs(vari)});saveST();
@@ -1289,7 +1289,7 @@ function uKasTutup(){
     if(t.type==='in'&&(t.cat==='sale_cash'||t.cat==='sale_noncash'))ti+=parseFloat(t.amount||0);
     else if(t.type==='out'&&(t.cat==='expense'||t.cat==='stock_purchase'))to2+=parseFloat(t.amount||0);
   });
-  var exp=saldoSrc(src);
+  var exp=src==='cash_kasir'?saldoLaciKasir():saldoSrc(src);
   var h='<div class="pnl"><div class="pnl-r"><span class="lb">Penjualan (sesi ini)</span><span class="vl pos">'+rp(ti)+'</span></div><div class="pnl-r"><span class="lb">Pengeluaran (sesi ini)</span><span class="vl neg">'+rp(to2)+'</span></div><div class="pnl-r t"><span class="lb">Saldo Sistem (sekarang)</span><span style="'+(exp<0?'color:var(--dng)':'')+'">'+rp(exp)+'</span></div></div>';
   if(exp<0)h+='<div style="background:#fce0e0;color:var(--dng);font-size:12px;padding:10px 12px;border-radius:8px;margin-bottom:12px;line-height:1.5">⚠ Saldo sistem laci minus. Cek Riwayat Order — mungkin ada order yang perlu dihapus.</div>';
   h+='<div class="fg"><label>Uang Fisik Dihitung</label><input type="text" inputmode="numeric" id="ktCounted" placeholder="0" oninput="fRp(this);uKasVar('+exp+')" style="font-weight:700"></div>';
@@ -1303,7 +1303,7 @@ function uKasTutup(){
 function uKasVar(exp){var c=pRp(document.getElementById('ktCounted'));var v=c-exp;var el=document.getElementById('ktVar');el.innerHTML='<span>Selisih</span><span style="color:'+(v===0?'var(--suc)':v>0?'var(--suc)':'var(--dng)')+'">'+(v>=0?'+':'')+rp(v)+(v===0?' (Pas)':v>0?' (Lebih)':' (Kurang)')+'</span>'}
 function sKasTutup(){
   var src=document.getElementById('ktSrc').value;var date=document.getElementById('ktDate').value;
-  var counted=pRp(document.getElementById('ktCounted'));var exp=saldoSrc(src);var vari=counted-exp;
+  if(!document.getElementById('ktCounted').value.trim()){tt('Isi jumlah uang fisik sebelum tutup kasir',true);return}var counted=pRp(document.getElementById('ktCounted'));var exp=src==='cash_kasir'?saldoLaciKasir():saldoSrc(src);var vari=counted-exp;
   var nowIso=new Date().toISOString();
   var ti=0,to2=0;
   var lcS=lastCloseTsFor(src);
