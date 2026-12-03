@@ -962,11 +962,11 @@ function lastCloseTs(){
   lCl.forEach(function(c){if((c.created_at||'')>t)t=c.created_at||''});
   return t;
 }
-function lastCloseTsFor(src){var t='';lCl.forEach(function(c){if(c.src===src&&(c.created_at||'')>t)t=c.created_at||''});return t}
+function lastCloseTsFor(src){var t='';lCl.forEach(function(c){if(c.src===src&&(c.created_at||'')>t)t=c.created_at||''});return t}function saldoLaciKasir(){var latest=null;lCl.forEach(function(c){if(c.src==='cash_kasir'&&(!latest||(c.created_at||'')>(latest.created_at||'')))latest=c});var cut=latest?(latest.created_at||''):'';var saldo=0;if(latest){var counted=parseFloat(latest.counted||0);var moved=latest.moved_amount!=null?parseFloat(latest.moved_amount||0):(latest.moved_to?counted:0);saldo=counted-moved}lST.forEach(function(t){if(t.src!=='cash_kasir')return;if(cut&&(t.ts||t.date)<=cut)return;if(!cut&&latest&&latest.date&&(t.date||'')<=latest.date)return;saldo+=(t.type==='in'?1:-1)*parseFloat(t.amount||0)});return saldo}
 function ksSum(){
   var lc=lastCloseTs();
   var td=dLocal(new Date().toISOString());
-  var s={cash:0,qris:0,card:0,exp:0,bk:0,laci:saldoSrc('cash_kasir')};
+  var s={cash:0,qris:0,card:0,exp:0,bk:0,laci:saldoLaciKasir()};
   lO.forEach(function(o){
     if(!o.order||!o.order.created_at)return;
     if(lc&&o.order.created_at<=lc)return;
@@ -1303,7 +1303,7 @@ function uKasTutup(){
 function uKasVar(exp){var c=pRp(document.getElementById('ktCounted'));var v=c-exp;var el=document.getElementById('ktVar');el.innerHTML='<span>Selisih</span><span style="color:'+(v===0?'var(--suc)':v>0?'var(--suc)':'var(--dng)')+'">'+(v>=0?'+':'')+rp(v)+(v===0?' (Pas)':v>0?' (Lebih)':' (Kurang)')+'</span>'}
 function sKasTutup(){
   var src=document.getElementById('ktSrc').value;var date=document.getElementById('ktDate').value;
-  var counted=pRp(document.getElementById('ktCounted'));var exp=saldoSrc(src);var vari=counted-exp;
+  if(!document.getElementById('ktCounted').value.trim()){tt('Isi jumlah uang fisik sebelum tutup kasir',true);return}var counted=pRp(document.getElementById('ktCounted'));var exp=src==='cash_kasir'?saldoLaciKasir():saldoSrc(src);var vari=counted-exp;
   var nowIso=new Date().toISOString();
   var ti=0,to2=0;
   var lcS=lastCloseTsFor(src);
