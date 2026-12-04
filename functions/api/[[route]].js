@@ -676,7 +676,12 @@ export async function onRequest(context) {
     // ===== EXPENSES (POST anti-duplikat; DELETE bersihkan mutasi kas) =====
     if (resource === 'expenses') {
       if (request.method === 'GET') {
-        const { data, error } = await supabase.from('expenses').select('*, accounts(name, group_label, type)').order('date', { ascending: false });
+        let query = supabase.from('expenses').select('*, accounts(name, group_label, type)').order('date', { ascending: false });
+        const from = url.searchParams.get('from');
+        const to = url.searchParams.get('to');
+        if (from) query = query.gte('date', from);
+        if (to) query = query.lte('date', to);
+        const { data, error } = await query;
         if (error) return json({ error: error.message }, 500);
         return json(data);
       }
@@ -716,7 +721,12 @@ export async function onRequest(context) {
     // ===== CASH TRANSACTIONS (Kas & Bank) — mapping date->tx_date, desc->descr =====
     if (resource === 'cash-transactions') {
       if (request.method === 'GET') {
-        const { data, error } = await supabase.from('cash_transactions').select('*').order('ts', { ascending: false }).limit(5000);
+        let query = supabase.from('cash_transactions').select('*').order('ts', { ascending: false });
+        const from = url.searchParams.get('from');
+        const to = url.searchParams.get('to');
+        if (from) query = query.gte('tx_date', from);
+        if (to) query = query.lte('tx_date', to);
+        const { data, error } = await query.limit(5000);
         if (error) return json({ error: error.message }, 500);
         return json((data || []).map(r => ({ id: r.id, date: r.tx_date, ts: r.ts, src: r.src, type: r.type, cat: r.cat, desc: r.descr, amount: parseFloat(r.amount), m: r.m || undefined, investor_id: r.investor_id || null })));
       }
