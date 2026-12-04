@@ -704,12 +704,12 @@ function flushOb(){
 function kasKeyC(t){return (t.date||'')+'|'+(t.src||'')+'|'+(t.type||'')+'|'+(t.cat||'')+'|'+Math.round(parseFloat(t.amount||0))+'|'+(t.desc||'')}
 function _obHasCash(id){return lOb.some(function(x){return (x.kind==='cash'&&x.ref==id)||(x.cashRef!=null&&x.cashRef==id)})}
 // FIX: sync kas — ADOPSI id server (tanpa upload ulang), upload yatim SEKALI, tarik baris baru, buang baris mati
-function syncKasPull(){
+function syncKasPull(fullSync,refreshReference,syncFrom){
   window._cashUp=window._cashUp||{};
   if(lOb.some(function(x){return x.path==='reset-data'}))return;
-  aG('cash-transactions').then(function(d){
+  aG('cash-transactions'+(fullSync?'':'?from='+encodeURIComponent(syncFrom))).then(function(d){
     if(!d||d.error||!Array.isArray(d))return;
-    var cloud=d,complete=cloud.length<5000,changed=false,i,j,mi,t,srv;
+    var cloud=d,complete=fullSync&&cloud.length<5000,changed=false,i,j,mi,t,srv;
     var avail=cloud.slice();
     for(i=lST.length-1;i>=0;i--){
       t=lST[i];
@@ -752,6 +752,7 @@ function syncKasPull(){
     cloud.forEach(function(c){if(have[c.id])return;have[c.id]=1;lCl.push({id:c.id,date:c.close_date||c.date||'',src:c.src||'',tin:parseFloat(c.tin||0),tout:parseFloat(c.tout||0),expected:parseFloat(c.expected||0),counted:parseFloat(c.counted||0),variance:parseFloat(c.variance||0),moved_to:c.moved_to||'',moved_amount:parseFloat(c.moved_amount||0),created_at:c.created_at||'',syn:1});changed=true});
     if(changed){saveCl();if(cv==='kas')rKas()}
   });
+  if(refreshReference){
   aG('assets').then(function(d){
     if(!d||d.error||!Array.isArray(d))return;
     var cloud=d,complete=cloud.length<2000,changed=false,i;
@@ -780,6 +781,7 @@ function syncKasPull(){
     if(changed)saveBuy();
   });
   aG('profit-shares').then(function(d){if(d&&!d.error&&Array.isArray(d)&&d.length){lSh=d;saveSh();if(cv==='akuntansi'&&aT==='investor')rAC()}});
+  }
 }
 // Bersihkan duplikat identik di localStorage (sisakan id terkecil)
 function healList(list,keyFn,save){
@@ -798,11 +800,18 @@ function localHeal(){
   healList(lAst,function(a){return[a.name||'',Math.round(parseFloat(a.value||0))].join('|')},saveAst);
 }
 // ===== SINKRONISASI UTAMA (pull) — kas/tutup/aset/beli milik syncKasPull, BUKAN di sini =====
-function syncBG(){
+function syncBG(forceFull){
   if(!navigator.onLine)return;
   if(window._syncing)return;
   if(window._syncPausedUntil&&Date.now()<window._syncPausedUntil)return;
+  var fullSync=forceFull===true;
+  if(!fullSync&&Date.now()-(window._lastSyncAt||0)<300000)return;
+  window._lastSyncAt=Date.now();
+  var syncFrom=new Date(Date.now()-7*86400000).toLocaleDateString('sv-SE');
+  var refreshReference=fullSync||Date.now()-(window._lastReferenceSync||0)>=900000;
+  if(refreshReference)window._lastReferenceSync=Date.now();
   window._syncing=true;setTimeout(function(){window._syncing=false},10000);
+  if(refreshReference){
   aG('menu').then(function(d){if(d&&!d.error&&d.i){md={c:d.c||[],i:d.i||[],v:d.v||[],a:d.a||[],ia:d.ia||[]};saveMenu();if(!apiOn){apiOn=true;setAb()}flushOb();rndSafe();}});
   aG('ingredients').then(function(d){if(d&&!d.error&&Array.isArray(d)){lI=d;saveIngs();rndSafe();}});
   aG('recipes').then(function(d){if(d&&!d.error&&Array.isArray(d)){lRcp=d;saveRcp();rndSafe();}});
@@ -819,7 +828,8 @@ function syncBG(){
   aG('accounts').then(function(d){if(d&&!d.error&&Array.isArray(d)){lAcc=d;saveAcc();if(cv==='akuntansi')rAC()}});
   aG('investors').then(function(d){if(d&&!d.error&&Array.isArray(d)){lInv=d;saveInv();if(cv==='akuntansi'&&aT==='investor')rAC()}});
   if(Date.now()>_pdPause){aG('profit-distributions').then(function(d){if(d&&d.error){_pdFail++;if(_pdFail>=3){_pdPause=Date.now()+300000;_pdFail=0;tt('Sinkron bagi hasil dijeda 5 menit',true);return}}else{_pdFail=0}if(d&&!d.error&&Array.isArray(d)){if(lOb.some(function(x){return x.path==='reset-data'}))return;var pending=lPD.filter(function(p){return p.id>1e11});lPD=d.concat(pending);savePD();if(cv==='akuntansi'&&aT==='investor')rAC()}})}
-  aG('transactions').then(function(d){if(d&&!d.error&&Array.isArray(d)){
+  }
+  aG('transactions'+(fullSync?'':'?from='+encodeURIComponent(syncFrom))).then(function(d){if(d&&!d.error&&Array.isArray(d)){
     if(lOb.some(function(x){return x.path==='reset-data'}))return;
     var pendingRefs={};lOb.forEach(function(x){if(x.path==='order'&&x.ref)pendingRefs[x.ref]=1});
     d.forEach(function(o){if(o.created_at)srvCts[o.created_at]=o.order_number});
@@ -827,23 +837,32 @@ function syncBG(){
     // FIX: order lokal pending TIDAK dobel — dibuang kalau created_at-nya sudah ada di server
     var freshCts={};fresh.forEach(function(x){if(x.order&&x.order.created_at)freshCts[x.order.created_at]=1});
     var stillPending=lO.filter(function(o){return pendingRefs[o.order_number]&&!(o.order&&freshCts[o.order.created_at])});
-    lO=fresh.concat(stillPending);
+    if(fullSync){lO=fresh.concat(stillPending);localStorage.setItem('pos_has_full_sync','1')}
+    else{
+      var freshIds={};fresh.forEach(function(x){if(x.order&&x.order.id)freshIds[x.order.id]=1});
+      var cutoff=new Date(syncFrom+'T00:00:00+07:00').getTime();
+      var cachedHistory=lO.filter(function(x){var o=x.order,c=o&&o.created_at,id=Number(o&&o.id);var pending=Number.isFinite(id)&&id>1e11;return o&&!pending&&!freshIds[o.id]&&(!c||new Date(c).getTime()<cutoff)});
+      lO=fresh.concat(cachedHistory,stillPending);
+    }
     dedupeOrders();lsSet('pos_orders',lO);
     if(cv==='dashboard')rD();if(cv==='riwayat')rRO();if(cv==='akuntansi')rAC();if(cv==='pos')renderKasirBar();
   }});
-  aG('expenses').then(function(d){if(d&&!d.error&&Array.isArray(d)){
+  aG('expenses'+(fullSync?'':'?from='+encodeURIComponent(syncFrom))).then(function(d){if(d&&!d.error&&Array.isArray(d)){
     if(lOb.some(function(x){return x.path==='reset-data'}))return;
     var srv=d.map(function(e){return{id:e.id,date:e.date,category:e.category,description:e.description,amount:e.amount,method:e.payment_method,account_id:e.account_id,account:e.accounts||null}});
     var pending=lE.filter(function(e){return e.id>1e11});
-    lE=srv.concat(pending);
+    if(fullSync)lE=srv.concat(pending);
+    else{var cutoff=new Date(syncFrom+'T00:00:00+07:00').getTime();var cachedHistory=lE.filter(function(e){return e.id<=1e11&&(!e.date||new Date(e.date+'T00:00:00+07:00').getTime()<cutoff)});lE=srv.concat(cachedHistory,pending)}
     lsSet('pos_exp',lE);if(cv==='akuntansi')rAC();
   }});
-  syncKasPull();
+  syncKasPull(fullSync,refreshReference,syncFrom);
+  if(refreshReference){
   aG('payables').then(function(d){if(d&&!d.error&&Array.isArray(d)){var pend=lPa.filter(function(p){return p.id>1e11});lPa=d.map(function(r){return{id:r.id,date:r.p_date,supplier:r.supplier,customer:r.supplier,description:r.description,amount:parseFloat(r.amount),paid_amount:parseFloat(r.paid_amount),received_amount:0,due_date:r.due_date,status:r.status}}).concat(pend);lsSet('pos_pa',lPa);if(cv==='akuntansi')rAC();}});
   aG('receivables').then(function(d){if(d&&!d.error&&Array.isArray(d)){var pend=lRe.filter(function(p){return p.id>1e11});lRe=d.map(function(r){return{id:r.id,date:r.r_date,supplier:'',customer:r.customer,description:r.description,amount:parseFloat(r.amount),paid_amount:0,received_amount:parseFloat(r.received_amount),due_date:r.due_date,status:r.status}}).concat(pend);lsSet('pos_re',lRe);if(cv==='akuntansi')rAC();}});
   aG('stock-opname').then(function(d){if(d&&!d.error&&Array.isArray(d)){var pend=lOp.filter(function(o){return o.id>1e11});lOp=d.map(function(r){return{id:r.id,date:r.date,ingredient:r.ingredient_name||'?',system:parseFloat(r.system_stock),actual:parseFloat(r.actual_stock),diff:parseFloat(r.difference),note:r.note}}).concat(pend);lsSet('pos_op',lOp);if(cv==='stok')rIC();}});
   aG('waste').then(function(d){if(d&&!d.error&&Array.isArray(d)){var pend=lW.filter(function(w){return w.id>1e11});lW=d.map(function(r){return{id:r.id,date:r.date,ingredient_id:r.ingredient_id,quantity:parseFloat(r.quantity),reason:r.reason}}).concat(pend);lsSet('pos_w',lW);if(cv==='stok')rIC();}});
   aG('settings').then(function(d){if(d&&!d.error&&d.sn){var lr=d.last_reset_at||'';if(lr&&lr!==lsGet('pos_last_reset','')){if(lsSet('pos_last_reset',lr)){wipeLocalTx();rnd();tt('Sinkron reset: transaksi lokal dibersihkan')}}st={sn:d.sn||'MASU SPACE',sl:d.sl||'M',sl_img:d.sl_img||'',sa:d.sa||'',sp:d.sp||'',se:d.se||'',tr:(d.tr!=null?parseFloat(d.tr):0.10),taxOn:!!d.taxOn,rf:d.rf||'',pw:parseInt(d.pw)||80,ap:d.ap!==false,pinAdmin:String(d.pinAdmin||'1234'),pinKaryawan:String(d.pinKaryawan||'0000'),pinFinance:String(d.pinFinance||'5678')};lsSet('pos_settings',st);aSt();}}).catch(function(){});
+  }
   localHeal();
 }
 // FIX: satu denyut polling — ping, kirim outbox, pull. Loop lama dibunuh dulu.
@@ -856,12 +875,12 @@ function startPolling(){
     if(!apiOn)return;
     flushOb();
     if(window._syncPausedUntil&&Date.now()<window._syncPausedUntil)return;
-    if(window._syncing)return;
+    if(window._syncing||Date.now()-(window._lastSyncAt||0)<300000)return;
     syncBG();
   },30000);
   if(!window._visHook){window._visHook=true;document.addEventListener('visibilitychange',function(){if(!document.hidden){localHeal();pingApi();if(apiOn){flushOb();syncBG()}}})}
 }
-function manualSync(){window._syncPausedUntil=0;window._syncing=false;_pingFail=0;tt('Menyinkronkan...');localHeal();pingApi();if(apiOn){flushOb();syncBG()}}
+function manualSync(){window._syncPausedUntil=0;window._syncing=false;_pingFail=0;tt('Menyinkronkan...');localHeal();pingApi();if(apiOn){flushOb();syncBG(true)}}
 function aSt() {
     document.getElementById('sbN').textContent = st.sn || 'MASU SPACE';
     var ll = document.getElementById('sbL');
@@ -877,7 +896,7 @@ function init(){
   var ls=localStorage.getItem('pos_settings');if(ls){try{Object.assign(st,JSON.parse(ls))}catch(e){}}aSt();
   loadMenu();dedupeOrders();
   prtAuto();
-  syncBG();
+  syncBG(localStorage.getItem('pos_has_full_sync')!=='1');
   if(!checkSession())showLogin();
 }
 function showLogin(){
